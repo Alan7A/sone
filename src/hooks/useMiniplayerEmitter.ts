@@ -228,7 +228,7 @@ export function useMiniplayerEmitter() {
             break;
           case "toggle-favorite": {
             const track = store.get(currentTrackAtom);
-            if (!track) break;
+            if (!track || track.itemType === "local") break;
             const favIds = store.get(favoriteTrackIdsAtom);
             if (favIds.has(track.id)) {
               await removeFavoriteTrack(track.id);

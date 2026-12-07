@@ -124,6 +124,9 @@ pub async fn resolve_play_uri(
         format!("data:application/dash+xml;base64,{}", b64)
     } else {
         // BTS: direct URL.
+        if !(stream_info.url.starts_with("https://") || stream_info.url.starts_with("http://")) {
+            return Err(SoneError::Audio("Invalid streaming URL".into()));
+        }
         stream_info.url.clone()
     };
 
@@ -242,12 +245,23 @@ pub async fn play_tidal_track(
 #[tauri::command(rename_all = "camelCase")]
 pub async fn set_next_track(
     state: State<'_, AppState>,
-    track_id: u64,
+    track_id: i64,
     qid: String,
     use_track_gain: bool,
 ) -> Result<StreamInfo, SoneError> {
+    if track_id < 0 {
+        let uri = super::local_music::file_uri(&state, track_id)?;
+        state
+            .audio_player
+            .set_next_track(uri, 1.0, track_id, qid, f64::NAN, f64::NAN, false)
+            .map_err(SoneError::Audio)?;
+        return Ok(StreamInfo {
+            codec: Some("MP3".into()),
+            ..Default::default()
+        });
+    }
     let (info, uri, gain, rg, peak, is_dash) =
-        resolve_play_uri(state.inner(), track_id, use_track_gain).await?;
+        resolve_play_uri(state.inner(), track_id as u64, use_track_gain).await?;
 
     // Advisory only, same fail-open caveat as `play_tidal_track`: a corrupt
     // settings file makes this pass silently. The audio thread is the
@@ -415,7 +429,7 @@ pub fn load_playback_queue(state: State<'_, AppState>) -> Result<Option<String>,
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MprisMetadata {
-    pub track_id: u64,
+    pub track_id: i64,
     pub title: String,
     pub artist: String,
     pub album: String,

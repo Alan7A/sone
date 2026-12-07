@@ -5,7 +5,7 @@ use tokio::sync::RwLock;
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NowPlayingSnapshot {
-    pub track_id: Option<u64>,
+    pub track_id: Option<i64>,
     pub title: String,
     pub artist: String,
     pub album: Option<String>,
@@ -17,7 +17,7 @@ pub struct NowPlayingSnapshot {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueTrackSnapshot {
-    pub id: u64,
+    pub id: i64,
     pub title: String,
     pub artist: String,
 }

@@ -597,3 +597,84 @@ describe("usePlaySource", () => {
     expect(ids(store.get(manualQueueAtom))).toEqual([100]);
   });
 });
+
+it("deals linked songs on demand and keeps manual additions independent of the playlist", async () => {
+  const { store, result } = setup();
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { authTokensAtom } = await import("../atoms/auth");
+  const { localLinksAtom } = await import("../lib/localMusic");
+  const { mixedPlaylistAtom } = await import("../atoms/playback");
+  store.set(authTokensAtom, {
+    access_token: "",
+    refresh_token: "",
+    token_type: "",
+    expires_in: 0,
+    user_id: 42,
+  });
+  store.set(localLinksAtom, { "42/p1": [-7] });
+  const spy = vi.mocked(invoke);
+  spy.mockImplementation(async (command) =>
+    command === "list_local_files"
+      ? [
+          {
+            id: -7,
+            title: "Local bonus",
+            artist: "Artist",
+            duration: 122,
+            available: true,
+          },
+        ]
+      : {},
+  );
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  await act(async () => {
+    await result.current.play(
+      {
+        meta,
+        loaded: range(1, 100),
+        nextOffset: 100,
+        total: 1000,
+        hasMore: true,
+        fetchPage: vi.fn(),
+      },
+      { shuffle: true },
+    );
+  });
+  expect(store.get(currentTrackAtom)?.id).toBe(-7);
+  expect(store.get(queueAtom)).toHaveLength(49);
+  expect(spy).toHaveBeenCalledWith("play_local_file", { trackId: -7 });
+  expect(spy).toHaveBeenCalledWith("notify_track_started", {
+    payload: expect.objectContaining({ trackId: null, title: "Local bonus" }),
+  });
+  const cursor = store.get(mixedPlaylistAtom);
+  expect(cursor?.offset).toBe(100);
+  act(() =>
+    result.current.actions.playNextInQueue(mk(-8, { itemType: "local" })),
+  );
+  await act(async () => {
+    await result.current.actions.playNext({ explicit: true });
+  });
+  expect(store.get(currentTrackAtom)?.id).toBe(-8);
+  expect(store.get(mixedPlaylistAtom)).toBe(cursor);
+  expect(store.get(queueAtom)).toHaveLength(49);
+  await act(async () => {
+    await result.current.actions.playNext({ explicit: true });
+  });
+  expect(spy).toHaveBeenCalledWith(
+    "play_tidal_track",
+    expect.objectContaining({ trackId: 1 }),
+  );
+  await act(async () => {
+    await Promise.all([
+      result.current.actions.refillMixedQueue(),
+      result.current.actions.refillMixedQueue(),
+    ]);
+  });
+  expect(store.get(queueAtom)).toHaveLength(98);
+  expect(spy.mock.calls.map(([name]) => name)).not.toContain(
+    "get_playlist_tracks_page",
+  );
+  act(() => result.current.actions.clearQueue());
+  expect(store.get(mixedPlaylistAtom)).toBeNull();
+  spy.mockImplementation(() => Promise.resolve({}));
+});

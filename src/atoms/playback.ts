@@ -106,8 +106,19 @@ export const manualQueueAtom = atom<Track[]>([]);
 export const originalQueueAtom = atom<Track[] | null>(null);
 export const playbackSourceAtom = atom<PlaybackSource | null>(null);
 export const contextSourceAtom = atom<PlaybackSource | null>(null);
-/** Incremented whenever the context queue is replaced wholesale. */
-export const queueEpochAtom = atom(0);
+/** Unconsumed local songs and remote page position for the current playlist. */
+export const mixedPlaylistAtom = atom<
+  import("../lib/mixedPlaylist").MixedPlaylist | null
+>(null);
+/** Replacing a playback context also invalidates its pending page reads. */
+const epochAtom = atom(0);
+export const queueEpochAtom = atom(
+  (get) => get(epochAtom),
+  (get, set, epoch: number | ((value: number) => number)) => {
+    set(mixedPlaylistAtom, null);
+    set(epochAtom, typeof epoch === "function" ? epoch(get(epochAtom)) : epoch);
+  },
+);
 
 export const allowExplicitAtom = atomWithStorage(
   "sone.allowExplicit.v1",

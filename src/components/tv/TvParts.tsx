@@ -548,6 +548,7 @@ export function TvTrackRow({
  *  or takes it out. */
 function RowLike({ track }: { track: Track }) {
   const { liked, label, toggle } = useTvLike(track);
+  if (track.itemType === "local") return null;
   return (
     <button
       data-tv-focusable

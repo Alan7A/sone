@@ -346,7 +346,10 @@ const QueueTab = memo(function QueueTab({
   const trackRowNav = useCallback(
     (track: Track) => ({
       isFav: favoriteTrackIds.has(track.id),
-      onToggleFavorite: () => handleToggleFavorite(track.id, track),
+      onToggleFavorite:
+        track.itemType === "local"
+          ? undefined
+          : () => handleToggleFavorite(track.id, track),
       onArtistClick:
         track.artist?.id || track.artists?.[0]?.id
           ? handleArtistClick

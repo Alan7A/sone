@@ -54,6 +54,12 @@ pub async fn get_image_bytes(
     state: State<'_, AppState>,
     url: String,
 ) -> Result<tauri::ipc::Response, SoneError> {
+    if let Some(id) = url.strip_prefix("sone-cover:") {
+        let id = id
+            .parse()
+            .map_err(|_| SoneError::Io("Invalid cover ID".into()))?;
+        return super::local_music::cover(&state, id).map(tauri::ipc::Response::new);
+    }
     log::debug!("[get_image_bytes]: url={}", url);
 
     match state.disk_cache.get(&url, CacheTier::Image).await {

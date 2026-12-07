@@ -225,8 +225,10 @@ export default function TrackContextMenu({
           <span>Add to play queue</span>
         </button>
 
-        {/* Divider */}
-        <div className="my-1 border-t border-th-inset" />
+        {track.itemType !== "local" && (
+          <>
+            {/* Divider */}
+            <div className="my-1 border-t border-th-inset" />
 
         {/* Add to playlist */}
         <button
@@ -286,17 +288,19 @@ export default function TrackContextMenu({
           <span>Share</span>
         </button>
 
-        {/* Remove from playlist (only for user's own playlist) */}
-        {canRemoveFromPlaylist && (
-          <>
-            <div className="my-1 border-t border-th-inset" />
-            <button
-              className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-th-hl-faint transition-colors text-left text-[14px] text-th-error hover:text-th-error"
-              onClick={handleRemoveFromPlaylist}
-            >
-              <Trash2 size={18} className="shrink-0" />
-              <span>Remove from playlist</span>
-            </button>
+            {/* Remove from playlist (only for user's own playlist) */}
+            {canRemoveFromPlaylist && (
+              <>
+                <div className="my-1 border-t border-th-inset" />
+                <button
+                  className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-th-hl-faint transition-colors text-left text-[14px] text-th-error hover:text-th-error"
+                  onClick={handleRemoveFromPlaylist}
+                >
+                  <Trash2 size={18} className="shrink-0" />
+                  <span>Remove from playlist</span>
+                </button>
+              </>
+            )}
           </>
         )}
       </div>

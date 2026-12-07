@@ -56,6 +56,8 @@ We went beyond the basics with direct-to-DAC bit-perfect ALSA output, a resizabl
 
 ### Audio
 
+- **Local MP3s**. Open **Local files** in the library to select songs from your computer and add them to the queue. Open **Local files** on a playlist to include selected songs whenever SONE plays it on this computer. Shuffle mixes them proportionally with TIDAL tracks and loads more tracks as playback advances.
+
 - **Lossless FLAC and MQA streaming** up to Hi-Res (24-bit/192kHz) with automatic quality fallback
 - **Max streaming quality** — cap streaming at your preferred quality tier
 - **Bit-perfect output** — no resampling, no dithering. Your DAC receives the unaltered decoded signal

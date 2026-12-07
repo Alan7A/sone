@@ -1050,35 +1050,37 @@ export default function TvNowPlaying() {
             {...withTrackMenu}
             className="mt-[1rem] flex flex-wrap items-center gap-[0.8rem]"
           >
-            <TvButton
-              title={
-                isVideo
-                  ? liked
-                    ? "Remove from favorites"
-                    : "Add to favorites"
-                  : liked
-                    ? "Remove from Loved Tracks"
-                    : "Add to Loved Tracks"
-              }
-              active={liked}
-              icon={
-                <Heart
-                  className={icon}
-                  fill={liked ? "currentColor" : "none"}
-                />
-              }
-              onClick={() =>
-                void (
+            {track.itemType !== "local" && (
+              <TvButton
+                title={
                   isVideo
                     ? liked
-                      ? removeFavoriteVideo(track.id)
-                      : addFavoriteVideo(track.id)
+                      ? "Remove from favorites"
+                      : "Add to favorites"
                     : liked
-                      ? removeFavoriteTrack(track.id)
-                      : addFavoriteTrack(track.id, track)
-                ).catch(() => {})
-              }
-            />
+                      ? "Remove from Loved Tracks"
+                      : "Add to Loved Tracks"
+                }
+                active={liked}
+                icon={
+                  <Heart
+                    className={icon}
+                    fill={liked ? "currentColor" : "none"}
+                  />
+                }
+                onClick={() =>
+                  void (
+                    isVideo
+                      ? liked
+                        ? removeFavoriteVideo(track.id)
+                        : addFavoriteVideo(track.id)
+                      : liked
+                        ? removeFavoriteTrack(track.id)
+                        : addFavoriteTrack(track.id, track)
+                  ).catch(() => {})
+                }
+              />
+            )}
             {lyrics && (
               <TvButton
                 active={lyricsOn}
@@ -1105,7 +1107,7 @@ export default function TvNowPlaying() {
                 }}
               />
             )}
-            {!isVideo && artists.length > 0 && (
+            {!isVideo && track.itemType !== "local" && artists.length > 0 && (
               <TvButton
                 label={artists.length > 1 ? "Artists" : "Artist"}
                 onClick={() =>

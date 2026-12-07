@@ -128,6 +128,8 @@ pub struct ProxySettings {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Settings {
+    #[serde(default)]
+    pub local_files: Vec<commands::local_music::LocalFile>,
     pub auth_tokens: Option<AuthTokens>,
     /// No longer written (the frontend owns the volume); kept so files stay
     /// readable by older builds.
@@ -202,6 +204,7 @@ impl Default for Settings {
             auth_tokens: None,
             volume: 1.0,
             last_track_id: None,
+            local_files: Vec::new(),
             client_id: String::new(),
             client_secret: String::new(),
             auth_method: AuthMethod::default(),
@@ -1127,6 +1130,10 @@ pub fn run() {
             commands::metadata::get_track_lyrics,
             commands::metadata::get_track_credits,
             // playback
+            commands::local_music::select_local_files,
+            commands::local_music::list_local_files,
+            commands::local_music::forget_local_file,
+            commands::local_music::play_local_file,
             commands::playback::play_tidal_track,
             commands::playback::set_next_track,
             commands::playback::clear_next_track,

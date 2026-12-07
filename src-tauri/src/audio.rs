@@ -290,7 +290,7 @@ struct NextBinState {
     /// `current_uri` follows a gapless advance — without it a route change after
     /// an advance would re-issue the previous track.
     uri: String,
-    track_id: u64,
+    track_id: i64,
     qid: String,
     // Read by HandleGaplessAdvance to apply gain + emit `track-advanced` on the switch.
     norm_gain: f64,
@@ -318,7 +318,7 @@ enum AttachJob {
         build_generation: u64,
         uri: String,
         is_dash: bool,
-        track_id: u64,
+        track_id: i64,
         qid: String,
         norm_gain: f64,
         replay_gain: f64,
@@ -618,7 +618,33 @@ const STREAM_BUFFER_DURATION_NS: i64 = 30_000_000_000;
 /// duration, not this, is what binds.
 const STREAM_BUFFER_SIZE_BYTES: i32 = 40 * 1024 * 1024;
 
-fn make_stream_decodebin(uri: &str) -> Result<gst::Element, String> {
+pub(crate) fn make_stream_decodebin(uri: &str) -> Result<gst::Element, String> {
+    if uri.starts_with("file://") {
+        // Constrain local files to MPEG audio, including after a file is replaced on disk.
+        // Expose the same dynamic raw-audio pad as the network decoder.
+        let (path, _) = gst::glib::filename_from_uri(uri).map_err(|e| e.to_string())?;
+        let bin = gst::parse::bin_from_description(
+            "filesrc name=input ! mpegaudioparse ! decodebin name=decoder",
+            false,
+        )
+        .map_err(|e| e.to_string())?;
+        bin.by_name("input").unwrap().set_property("location", path);
+        let weak = bin.downgrade();
+        bin.by_name("decoder")
+            .unwrap()
+            .connect_pad_added(move |_, pad| {
+                if let Some(bin) = weak.upgrade() {
+                    let result = gst::GhostPad::with_target(pad).and_then(|ghost| {
+                        ghost.set_active(true)?;
+                        bin.add_pad(&ghost)
+                    });
+                    if let Err(e) = result {
+                        log::error!("Failed to expose local audio pad: {e}");
+                    }
+                }
+            });
+        return Ok(bin.upcast());
+    }
     gst::ElementFactory::make("uridecodebin")
         .property("uri", uri)
         .property("buffer-duration", STREAM_BUFFER_DURATION_NS)
@@ -847,7 +873,11 @@ fn run_attach_executor(
                 }
                 let route = {
                     let ap = audio_proxy.lock().unwrap_or_else(|p| p.into_inner());
-                    ap.route_for(capability_of(is_dash))
+                    if uri.starts_with("file://") {
+                        Ok(crate::proxy::Route::NoProxy)
+                    } else {
+                        ap.route_for(capability_of(is_dash))
+                    }
                 };
                 if let Err(blocked) = route {
                     // A branch we may not proxy is a branch we must not preroll.
@@ -1925,7 +1955,7 @@ enum AudioCommand {
     SetNextTrack {
         uri: String,
         norm_gain: f64,
-        track_id: u64,
+        track_id: i64,
         qid: String,
         replay_gain: f64,
         peak_amplitude: f64,
@@ -2080,6 +2110,7 @@ impl AudioPlayer {
             // state is `has_uri`. Without it a route change mid-track has nothing
             // to re-issue, and this whole path is a no-op.
             let mut current_uri: Option<String> = None;
+            let mut stream_preroll_allowed = true;
             // Bumped by every `SetProxySettings`. The executor snapshots it before
             // it starts prerolling and re-reads it under the `next_bin` mutex
             // before storing, so a branch built under the previous route is
@@ -2203,7 +2234,16 @@ impl AudioPlayer {
                                 let ap = audio_proxy.lock().unwrap_or_else(|p| p.into_inner());
                                 ap.route_for(capability_of(is_dash))
                             };
+                            let local_file = uri.starts_with("file://");
+                            // A file-only pipeline needs no network route. If we cannot
+                            // configure one, never attach an HTTP branch to this pipeline.
+                            stream_preroll_allowed = route.is_ok()
+                                && (!matches!(route, Ok(crate::proxy::Route::Via { .. }))
+                                    || http_source_is_configurable());
                             let route = match route {
+                                _ if local_file && !stream_preroll_allowed => {
+                                    crate::proxy::Route::NoProxy
+                                }
                                 Ok(r) => r,
                                 Err(blocked) => {
                                     // Refuse rather than play direct. This is the
@@ -3467,7 +3507,10 @@ impl AudioPlayer {
                         // Effective gapless = setting on AND normal mode (C5: never
                         // attach a concat branch under exclusive/bit-perfect — the
                         // DirectAlsa path has no concat).
-                        let effective_gapless = gapless_setting && !exclusive && !bit_perfect;
+                        let effective_gapless = gapless_setting
+                            && !exclusive
+                            && !bit_perfect
+                            && (stream_preroll_allowed || uri.starts_with("file://"));
 
                         // Normal-mode pipeline/concat clones for the executor. If the
                         // backend isn't Normal (or absent), we can't (and mustn't,
@@ -3794,7 +3837,7 @@ impl AudioPlayer {
         &self,
         uri: String,
         norm_gain: f64,
-        track_id: u64,
+        track_id: i64,
         qid: String,
         replay_gain: f64,
         peak_amplitude: f64,
@@ -4644,7 +4687,7 @@ mod proxy_source_tests {
         // A file that does not exist: nothing is fetched, and the preroll
         // failing changes nothing here — `attach_next_bin` reports Ok once the
         // branch is linked into the pipeline.
-        let job = |build_generation: u64, track_id: u64| AttachJob::Attach {
+        let job = |build_generation: u64, track_id: i64| AttachJob::Attach {
             pipeline: pipeline.clone(),
             concat: concat.clone(),
             build_generation,
@@ -4822,6 +4865,77 @@ mod proxy_source_tests {
             }
         });
         port
+    }
+
+    #[test]
+    fn gapless_switches_between_http_and_local_audio_in_both_directions() {
+        gst::init().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        for (name, encoder) in [("remote.flac", "flacenc"), ("local.mp3", "lamemp3enc")] {
+            let pipe = gst::parse::launch(&format!(
+                "audiotestsrc num-buffers=40 ! audioconvert ! {encoder} ! filesink name=output"
+            ))
+            .unwrap();
+            pipe.downcast_ref::<gst::Bin>()
+                .unwrap()
+                .by_name("output")
+                .unwrap()
+                .set_property("location", dir.path().join(name));
+            pipe.set_state(gst::State::Playing).unwrap();
+            let msg = pipe
+                .bus()
+                .unwrap()
+                .timed_pop_filtered(
+                    gst::ClockTime::from_seconds(10),
+                    &[gst::MessageType::Eos, gst::MessageType::Error],
+                )
+                .unwrap();
+            pipe.set_state(gst::State::Null).unwrap();
+            assert!(matches!(msg.view(), gst::MessageView::Eos(_)));
+        }
+        let port =
+            serve_once_per_connection(std::fs::read(dir.path().join("remote.flac")).unwrap());
+        let remote = format!("http://127.0.0.1:{port}/remote.flac");
+        let local = gst::glib::filename_to_uri(dir.path().join("local.mp3"), None).unwrap();
+        for (first, second) in [
+            (remote.as_str(), local.as_str()),
+            (local.as_str(), remote.as_str()),
+        ] {
+            let pipe = gst::Pipeline::new();
+            let source = make_stream_decodebin(first).unwrap();
+            let queue = gst::ElementFactory::make("queue").build().unwrap();
+            let concat = gst::ElementFactory::make("concat").build().unwrap();
+            let sink = gst::ElementFactory::make("fakesink").build().unwrap();
+            pipe.add_many([&source, &queue, &concat, &sink]).unwrap();
+            gst::Element::link_many([&queue, &concat, &sink]).unwrap();
+            let input = queue.static_pad("sink").unwrap();
+            source.connect_pad_added(move |_, pad| {
+                pad.link(&input).unwrap();
+            });
+            pipe.set_state(gst::State::Paused).unwrap();
+            assert_eq!(
+                pipe.state(gst::ClockTime::from_seconds(5)).1,
+                gst::State::Paused
+            );
+            let (_, second_queue) = attach_next_bin(&pipe, &concat, second, false).unwrap();
+            let emitted = Arc::new(AtomicBool::new(false));
+            let flag = Arc::clone(&emitted);
+            second_queue.static_pad("src").unwrap().add_probe(
+                gst::PadProbeType::BUFFER,
+                move |_, _| {
+                    flag.store(true, Ordering::Relaxed);
+                    gst::PadProbeReturn::Ok
+                },
+            );
+            pipe.set_state(gst::State::Playing).unwrap();
+            let msg = pipe.bus().unwrap().timed_pop_filtered(
+                gst::ClockTime::from_seconds(10),
+                &[gst::MessageType::Eos, gst::MessageType::Error],
+            );
+            pipe.set_state(gst::State::Null).unwrap();
+            assert!(matches!(msg.unwrap().view(), gst::MessageView::Eos(_)));
+            assert!(emitted.load(Ordering::Relaxed));
+        }
     }
 
     #[test]

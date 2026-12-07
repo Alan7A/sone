@@ -1,6 +1,17 @@
 import { useCallback } from "react";
 import { useStore } from "jotai";
-import { queueEpochAtom, shuffleAtom } from "../atoms/playback";
+import { authTokensAtom } from "../atoms/auth";
+import {
+  localLinksAtom,
+  listLocalTracks,
+  playlistLinkKey,
+} from "../lib/localMusic";
+import { nextMixedBatch } from "../lib/mixedPlaylist";
+import {
+  mixedPlaylistAtom,
+  queueEpochAtom,
+  shuffleAtom,
+} from "../atoms/playback";
 import { useToast } from "../contexts/ToastContext";
 import { isTrackUnavailable } from "../lib/trackAvailability";
 import {
@@ -46,6 +57,75 @@ export function usePlaySource() {
 
       const isPlayable = (t: Track) =>
         !isTrackUnavailable(t) && !isContentBlocked(t, prefs);
+
+      const userId = store.get(authTokensAtom)?.user_id;
+      const linkIds =
+        meta.type === "playlist" && userId
+          ? store.get(localLinksAtom)[playlistLinkKey(userId, meta.id)]
+          : undefined;
+      if (linkIds?.length) {
+        const current = () =>
+          request === latestRequest &&
+          store.get(queueEpochAtom) === epochAtRequest;
+        try {
+          const library = await listLocalTracks();
+          const byId = new Map(library.map((track) => [track.id, track]));
+          const local = linkIds
+            .map((id) => byId.get(id))
+            .filter((t): t is Track => !!t && isPlayable(t));
+          if (!current()) return false;
+          const loaded = src.loaded.map((t, index) => ({
+            ...t,
+            _playlistOrder: index,
+          }));
+          const startIndex = opts.startAt
+            ? loaded.findIndex((t) => t.id === opts.startAt!.id)
+            : -1;
+          const remote =
+            startIndex < 0
+              ? loaded
+              : [
+                  ...loaded.slice(startIndex + 1),
+                  ...(src.hasMore && !shuffleModeAtStart
+                    ? []
+                    : loaded.slice(0, startIndex)),
+                ];
+          const batch = await nextMixedBatch(
+            {
+              playlistId: String(meta.id),
+              offset: src.nextOffset ?? src.loaded.length,
+              hasMore: !!src.fetchPage && (src.hasMore ?? true),
+              total: src.total,
+              order: src.order,
+              direction: src.direction,
+              shuffle: !!opts.shuffle || shuffleModeAtStart,
+              remote,
+              local: local.map((t, i) => ({
+                ...t,
+                _playlistOrder: Number.MAX_SAFE_INTEGER - local.length + i,
+              })),
+            },
+            prefs,
+            Math.random,
+            current,
+          );
+          if (!current()) return false;
+          const items = opts.startAt
+            ? [opts.startAt, ...batch.tracks]
+            : batch.tracks;
+          const started = await playAllFromSource(items, {
+            prepared: true,
+            source: { ...meta, allTracks: items },
+          });
+          if (started && store.get(queueEpochAtom) === epochAtRequest + 1)
+            store.set(mixedPlaylistAtom, batch.next);
+          return started;
+        } catch (error) {
+          if (current()) showToast("Couldn't load the mixed playlist", "error");
+          console.error("Mixed playlist load failed:", error);
+          return false;
+        }
+      }
 
       const seen = new Set<number>();
       const tracks: Track[] = [];

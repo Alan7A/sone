@@ -31,6 +31,7 @@ import {
   bitPerfectPreviousStateAtom,
   consecutiveFailCountAtom,
   userPausedAtom,
+  mixedPlaylistAtom,
   queueEpochAtom,
   isVolumeLocked,
 } from "../atoms/playback";
@@ -62,6 +63,11 @@ import {
   isContentBlocked,
   readContentPrefs,
 } from "../lib/contentFilter";
+import {
+  inPlaylistOrder,
+  nextMixedBatch,
+  type MixedPlaylist,
+} from "../lib/mixedPlaylist";
 import { pickGaplessNext } from "../lib/gaplessPredict";
 import { startVideoSession } from "../lib/videoSession";
 import { videoElementRef } from "../lib/videoElement";
@@ -126,7 +132,7 @@ function buildTrackStartedPayload(
     trackNumber: track.trackNumber || null,
     chosenByUser,
     isrc: track.isrc || null,
-    trackId: track.id || null,
+    trackId: track.itemType === "local" ? null : track.id || null,
     // Container the play started from, for TIDAL play-reporting attribution.
     sourceType: source?.type ?? null,
     sourceId: source != null ? String(source.id) : null,
@@ -168,6 +174,8 @@ function fisherYatesShuffle<T>(arr: T[]): T[] {
 
 const DEVICE_RETRY_DELAY = 500;
 const DEVICE_MAX_RETRIES = 10;
+// Background lookahead and a skip at the end of the buffer share one page request.
+const mixedRefills = new WeakMap<MixedPlaylist, Promise<void>>();
 const MAX_HISTORY_TRACKS = 500;
 const PLAY_REENTRY_GUARD_MS = 250;
 // Play/Shuffle on an artist keeps the manual queue; on any other collection it clears it.
@@ -188,14 +196,18 @@ export function cancelPendingResume() {
  *  When PipeWire holds the ALSA device after pipeline teardown, this retries
  *  with 500ms delays (up to 5s) while keeping the UI responsive. */
 async function invokePlayWithRetry(
-  trackId: number,
+  track: Track,
   useTrackGain: boolean,
   onFirstRetry: () => void,
 ): Promise<StreamInfo> {
   for (let attempt = 0; attempt <= DEVICE_MAX_RETRIES; attempt++) {
     try {
+      if (track.itemType === "local") {
+        await invoke("play_local_file", { trackId: track.id });
+        return { url: "", codec: "MP3" };
+      }
       return await invoke<StreamInfo>("play_tidal_track", {
-        trackId,
+        trackId: track.id,
         useTrackGain,
       });
     } catch (err: unknown) {
@@ -394,7 +406,7 @@ export function usePlaybackActions() {
 
       try {
         const info = await invokePlayWithRetry(
-          stamped.id,
+          stamped,
           store.get(useTrackGainAtom),
           () => {
             store.set(isPlayingAtom, false);
@@ -461,6 +473,14 @@ export function usePlaybackActions() {
             scheduleRateLimitResume(error);
           }
           return { ok: false, reason: "rate-limited" };
+        }
+        if (
+          track.itemType === "local" &&
+          error?.kind === "LocalFileUnavailable"
+        ) {
+          lastPlayInvokeRef.current = 0;
+          showToast(extractPlaybackError(error), "info");
+          return { ok: false, reason: "unplayable" };
         }
         if (isUnplayableError(error)) {
           if (!opts?.suppressUnplayableToast) {
@@ -531,7 +551,7 @@ export function usePlaybackActions() {
         // doesn't show the stale end position during the reload.
         markPlaybackLoading(true);
         const info = await invokePlayWithRetry(
-          track.id,
+          track,
           store.get(useTrackGainAtom),
           () => {
             store.set(isPlayingAtom, false);
@@ -794,6 +814,7 @@ export function usePlaybackActions() {
       tracks: Track[],
       options?: {
         albumMode?: boolean;
+        prepared?: boolean;
         reorder?: boolean;
         manualCount?: number;
         clearManual?: boolean;
@@ -837,7 +858,10 @@ export function usePlaybackActions() {
             }
           : null,
       );
-      store.set(queueAtom, stampQids(eligible.map(normalizeTrack)));
+      const stamped = stampQids(eligible.map(normalizeTrack));
+      store.set(queueAtom, stamped);
+      if (options?.prepared && store.get(shuffleAtom))
+        store.set(originalQueueAtom, inPlaylistOrder(stamped));
     },
     [store, bumpQueueEpoch],
   );
@@ -860,6 +884,7 @@ export function usePlaybackActions() {
       newTracks: Track[],
       options?: {
         shuffle?: boolean;
+        prepared?: boolean;
         source?: { type: string; id: string | number };
       },
     ) => {
@@ -886,7 +911,7 @@ export function usePlaybackActions() {
       }
 
       const shuffleMode = store.get(shuffleAtom);
-      if (shuffleMode || options?.shuffle) {
+      if ((shuffleMode || options?.shuffle) && !options?.prepared) {
         if (shuffleMode) {
           const orig = store.get(originalQueueAtom);
           if (orig) {
@@ -904,11 +929,44 @@ export function usePlaybackActions() {
         }
         store.set(queueAtom, queue);
       } else {
+        const original = store.get(originalQueueAtom);
+        if (original) {
+          const combined = [...original, ...stamped];
+          store.set(
+            originalQueueAtom,
+            options?.prepared ? inPlaylistOrder(combined) : combined,
+          );
+        }
         store.set(queueAtom, [...store.get(queueAtom), ...stamped]);
       }
     },
     [store],
   );
+
+  const refillMixedQueue = useCallback(async () => {
+    const cursor = store.get(mixedPlaylistAtom);
+    if (!cursor) return;
+    const existing = mixedRefills.get(cursor);
+    if (existing) return existing;
+    const current = () => store.get(mixedPlaylistAtom) === cursor;
+    const request = nextMixedBatch(
+      cursor,
+      readContentPrefs(store),
+      Math.random,
+      current,
+    )
+      .then((batch) => {
+        if (!current()) return;
+        appendToQueue(batch.tracks, {
+          prepared: true,
+          source: { type: "playlist", id: cursor.playlistId },
+        });
+        store.set(mixedPlaylistAtom, batch.next);
+      })
+      .finally(() => mixedRefills.delete(cursor));
+    mixedRefills.set(cursor, request);
+    return request;
+  }, [store, appendToQueue]);
 
   const removeFromQueue = useCallback(
     (index: number) => {
@@ -983,7 +1041,7 @@ export function usePlaybackActions() {
             markPlaybackLoading(true);
             try {
               const info = await invokePlayWithRetry(
-                current.id,
+                current,
                 store.get(useTrackGainAtom),
                 () => {
                   store.set(isPlayingAtom, false);
@@ -1121,7 +1179,8 @@ export function usePlaybackActions() {
               store.set(playbackSourceAtom, prevPlaybackSource);
               store.set(contextSourceAtom, prevContextSource);
             }
-            if (recordUnplayableAndCheckCap()) return;
+            if (nextTrack.itemType !== "local" && recordUnplayableAndCheckCap())
+              return;
             continue;
           }
           // Network, blocked or transient: preserve current behaviour — re-insert
@@ -1147,7 +1206,26 @@ export function usePlaybackActions() {
         }
 
         // Drain context queue (skip past unavailable tracks)
-        while (store.get(queueAtom).length > 0) {
+        while (store.get(queueAtom).length || store.get(mixedPlaylistAtom)) {
+          if (!store.get(queueAtom).length) {
+            const epoch = store.get(queueEpochAtom);
+            try {
+              await refillMixedQueue();
+            } catch {
+              showToast(
+                "Couldn't load playlist tracks. Press Next to retry.",
+                "error",
+              );
+              store.set(isPlayingAtom, false);
+              return;
+            }
+            if (
+              store.get(queueEpochAtom) !== epoch ||
+              store.get(userPausedAtom)
+            )
+              return;
+            if (!store.get(queueAtom).length) break;
+          }
           const queueNow = store.get(queueAtom);
           const [nextTrack, ...rest] = queueNow;
           const isAutoplay = autoplayIdsRef.current.has(nextTrack.id);
@@ -1200,7 +1278,8 @@ export function usePlaybackActions() {
 
           if (result.reason === "unplayable") {
             // Already filtered from both queues above. Keep advancing.
-            if (recordUnplayableAndCheckCap()) return;
+            if (nextTrack.itemType !== "local" && recordUnplayableAndCheckCap())
+              return;
             continue;
           }
           // Network, blocked or transient: re-insert and bail. See above — the
@@ -1331,7 +1410,15 @@ export function usePlaybackActions() {
         playNextLockRef.current = false;
       }
     },
-    [store, playTrack, scheduleRateLimitResume, requeueHead, bumpQueueEpoch],
+    [
+      store,
+      playTrack,
+      scheduleRateLimitResume,
+      requeueHead,
+      bumpQueueEpoch,
+      refillMixedQueue,
+      showToast,
+    ],
   );
 
   playNextRef.current = playNext;
@@ -1431,7 +1518,7 @@ export function usePlaybackActions() {
           preloadImage(getTidalImageUrl(prevTrack.album?.cover, 640));
           preloadImage(getTidalImageUrl(prevTrack.album?.cover, 1280));
           const info = await invokePlayWithRetry(
-            prevTrack.id,
+            prevTrack,
             store.get(useTrackGainAtom),
             () => {
               store.set(isPlayingAtom, false);
@@ -1571,7 +1658,7 @@ export function usePlaybackActions() {
 
             try {
               const info = await invokePlayWithRetry(
-                prevTrack.id,
+                prevTrack,
                 store.get(useTrackGainAtom),
                 () => {
                   store.set(isPlayingAtom, false);
@@ -1625,6 +1712,8 @@ export function usePlaybackActions() {
 
   const toggleShuffle = useCallback(() => {
     const current = store.get(shuffleAtom);
+    const cursor = store.get(mixedPlaylistAtom);
+    if (cursor) store.set(mixedPlaylistAtom, { ...cursor, shuffle: !current });
     if (!current) {
       // Turning ON: save current queue as original, then shuffle
       const queue = store.get(queueAtom);
@@ -1801,6 +1890,7 @@ export function usePlaybackActions() {
         };
         albumMode?: boolean;
         shuffle?: boolean;
+        prepared?: boolean;
       },
     ): Promise<boolean> => {
       const prefs = readContentPrefs(store);
@@ -1816,7 +1906,7 @@ export function usePlaybackActions() {
         ),
       };
       let first: Track;
-      if (options?.shuffle || store.get(shuffleAtom)) {
+      if (!options?.prepared && (options?.shuffle || store.get(shuffleAtom))) {
         const firstIdx = Math.floor(Math.random() * eligible.length);
         first = eligible[firstIdx];
         const rest = eligible.filter((_, i) => i !== firstIdx);
@@ -1862,6 +1952,7 @@ export function usePlaybackActions() {
     setQueueTracks,
     playSingle,
     appendToQueue,
+    refillMixedQueue,
     removeFromQueue,
     playFromQueue,
     clearQueue,

@@ -56,6 +56,11 @@ export function useNavigation() {
     [navigate],
   );
 
+  const navigateToLocalFiles = useCallback(
+    () => navigate({ type: "localFiles" }),
+    [navigate],
+  );
+
   const navigateToFavorites = useCallback(() => {
     navigate({ type: "favorites" });
   }, [navigate]);
@@ -163,6 +168,7 @@ export function useNavigation() {
     navigateToAlbum,
     navigateToPlaylist,
     navigateToFavorites,
+    navigateToLocalFiles,
     navigateHome,
     navigateToSearch,
     navigateToViewAll,

@@ -45,8 +45,8 @@ pub struct VolumeArgs {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct RemoveFromQueueArgs {
-    /// Tidal track ID to remove from the queue.
-    pub track_id: u64,
+    /// Track ID returned by the queue.
+    pub track_id: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]

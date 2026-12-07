@@ -200,7 +200,7 @@ const FavoriteButton = memo(function FavoriteButton() {
     removeFavoriteVideo,
   ]);
 
-  if (!currentTrack) return null;
+  if (!currentTrack || currentTrack.itemType === "local") return null;
 
   return (
     <button
@@ -379,7 +379,10 @@ const VideoProgressScrubber = memo(function VideoProgressScrubber() {
       const v = videoElementRef.current;
       if (!track || !v || !duration) return;
       const rect = track.getBoundingClientRect();
-      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const ratio = Math.min(
+        1,
+        Math.max(0, (clientX - rect.left) / rect.width),
+      );
       const target = ratio * duration;
       setPosition(target);
       v.currentTime = target;

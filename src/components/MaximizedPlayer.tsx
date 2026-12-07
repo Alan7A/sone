@@ -120,7 +120,15 @@ const BlurredBackground = memo(function BlurredBackground({
       }
       ctx.drawImage(off, 0, 0);
     };
-    img.src = `${getTidalImageUrl(coverUrl, 320)}?blur=1`;
+    if (coverUrl.startsWith("sone-cover:")) {
+      void fetchCachedImageUrl(coverUrl)
+        .then((url) => {
+          img.src = url;
+        })
+        .catch(() => {});
+    } else {
+      img.src = `${getTidalImageUrl(coverUrl, 320)}?blur=1`;
+    }
     return () => {
       cancelled = true;
     };
@@ -909,20 +917,22 @@ export default function MaximizedPlayer() {
 
           {/* Favorite + context menu */}
           <div className="flex items-center gap-3">
-            <button
-              onClick={toggleLike}
-              className={`transition-[color,transform] duration-200 active:scale-90 ${
-                isLiked
-                  ? "text-th-accent"
-                  : `${isDark ? "text-th-text-faint" : "text-th-text-secondary"} hover:text-th-text-primary`
-              }`}
-            >
-              <Heart
-                size={TIER_CONFIG[lyricsTier].iconSize}
-                fill={isLiked ? "currentColor" : "none"}
-                strokeWidth={isLiked ? 0 : 2}
-              />
-            </button>
+            {currentTrack.itemType !== "local" && (
+              <button
+                onClick={toggleLike}
+                className={`transition-[color,transform] duration-200 active:scale-90 ${
+                  isLiked
+                    ? "text-th-accent"
+                    : `${isDark ? "text-th-text-faint" : "text-th-text-secondary"} hover:text-th-text-primary`
+                }`}
+              >
+                <Heart
+                  size={TIER_CONFIG[lyricsTier].iconSize}
+                  fill={isLiked ? "currentColor" : "none"}
+                  strokeWidth={isLiked ? 0 : 2}
+                />
+              </button>
+            )}
             <button
               ref={contextMenuAnchorRef}
               onClick={() => setContextMenuTrack(currentTrack)}

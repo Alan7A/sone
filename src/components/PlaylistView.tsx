@@ -1,3 +1,5 @@
+import LocalFiles from "./LocalFiles";
+import { localLinksAtom, playlistLinkKey } from "../lib/localMusic";
 import {
   Music,
   X,
@@ -73,6 +75,11 @@ export default function PlaylistView({
   const [trackSortPrefs, setTrackSortPrefs] = useAtom(trackSortPrefsAtom);
   const userName = useAtomValue(userNameAtom);
   const userId = useAtomValue(authTokensAtom)?.user_id;
+  const [localOpen, setLocalOpen] = useState(false);
+  const links = useAtomValue(localLinksAtom);
+  const localCount = userId
+    ? (links[playlistLinkKey(userId, playlistId)]?.length ?? 0)
+    : 0;
   const [allTracks, setAllTracks] = useState<Track[]>([]);
   const [totalTracks, setTotalTracks] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -240,9 +247,10 @@ export default function PlaylistView({
           setError(safeErrorMessage(err, "Failed to load playlist"));
         }
       } finally {
-        if (generationRef.current !== gen) return;
-        setLoading(false);
-        setSortLoading(false);
+        if (generationRef.current === gen) {
+          setLoading(false);
+          setSortLoading(false);
+        }
       }
     };
 
@@ -381,6 +389,9 @@ export default function PlaylistView({
       },
       loaded: rawTracksRef.current,
       nextOffset: offsetRef.current,
+      total: totalTracks,
+      order: sortColumn ?? undefined,
+      direction: sortDirection ?? undefined,
       hasMore: hasMoreRef.current,
       fetchPage: playlistTracksPager(
         playlistId,
@@ -392,6 +403,7 @@ export default function PlaylistView({
       playlistId,
       effectiveInfo?.title,
       effectiveInfo?.image,
+      totalTracks,
       sortColumn,
       sortDirection,
     ],
@@ -610,6 +622,7 @@ export default function PlaylistView({
             </div>
           </div>
 
+          {localOpen && <LocalFiles playlistId={playlistId} />}
           {/* Play Controls */}
           <div className="px-8 py-5 flex items-center justify-between relative z-10">
             {/* Left — Play & Shuffle buttons */}
@@ -625,6 +638,13 @@ export default function PlaylistView({
               >
                 <Shuffle size={18} />
                 Shuffle
+              </button>
+              <button
+                className="rounded-full px-4 py-2 text-sm font-semibold text-th-text-secondary hover:bg-th-button"
+                aria-expanded={localOpen}
+                onClick={() => setLocalOpen((v) => !v)}
+              >
+                Local files{localCount > 0 ? ` (${localCount})` : ""}
               </button>
             </div>
             {/* Right — labelled action buttons */}

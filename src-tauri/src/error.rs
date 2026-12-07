@@ -29,6 +29,9 @@ pub enum SoneError {
     #[error("IO error: {0}")]
     Io(String),
 
+    #[error("{0}")]
+    LocalFileUnavailable(String),
+
     /// GStreamer / audio pipeline error.
     #[error("Audio error: {0}")]
     Audio(String),

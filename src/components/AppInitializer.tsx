@@ -8,6 +8,9 @@
  * and store.get() for one-time reads (no reactive subscriptions).
  */
 
+import { useMixedPlaylistRefill } from "../hooks/useMixedPlaylistRefill";
+import { mixedPlaylistAtom } from "../atoms/playback";
+import { listLocalTracks } from "../lib/localMusic";
 import { useEffect, useRef, startTransition } from "react";
 import { useSetAtom, useStore, useAtomValue } from "jotai";
 import { invoke } from "@tauri-apps/api/core";
@@ -216,6 +219,7 @@ export function AppInitializer() {
   // ---- Stable playback actions (no subscriptions) ----
   const {
     playSingle,
+    refillMixedQueue,
     playNext,
     playPrevious,
     pauseTrack,
@@ -229,6 +233,7 @@ export function AppInitializer() {
     advanceToTrack,
     autoplayIdsRef,
   } = usePlaybackActions();
+  useMixedPlaylistRefill(refillMixedQueue);
   const pendingNextRef = useRef<PendingNext | null>(null);
   useGaplessPrefetch(predictNextTrack, pendingNextRef);
   const { addFavoriteTrack, removeFavoriteTrack, favoriteTrackIds } =
@@ -607,6 +612,7 @@ export function AppInitializer() {
     let unsub4: (() => void) | null = null;
     let unsub5: (() => void) | null = null;
     let unsub6: (() => void) | null = null;
+    let unsubCursor: (() => void) | null = null;
     let unsub7: (() => void) | null = null;
     let backendTimer: ReturnType<typeof setTimeout> | null = null;
     let latestJson: string | null = null;
@@ -722,6 +728,17 @@ export function AppInitializer() {
         .filter(isValidTrack)
         .map((t) => ensureQid(t as QueuedTrack));
       advanceCounterPast(allRestored);
+      const cursor = parsed.mixedPlaylist;
+      if (
+        cursor &&
+        Array.isArray(cursor.remote) &&
+        Array.isArray(cursor.local) &&
+        [restoredContextSource, restoredPlaybackSource].some(
+          (s) => s?.type === "playlist" && s.id === cursor.playlistId,
+        )
+      ) {
+        store.set(mixedPlaylistAtom, cursor);
+      }
     };
 
     const restore = async () => {
@@ -763,6 +780,7 @@ export function AppInitializer() {
         const contextSource = store.get(contextSourceAtom);
 
         const snapshot: PlaybackSnapshot = {
+          mixedPlaylist: store.get(mixedPlaylistAtom),
           currentTrack: currentTrack
             ? sanitizeTrackForPersistence(currentTrack)
             : null,
@@ -820,6 +838,7 @@ export function AppInitializer() {
       unsub4 = store.sub(manualQueueAtom, markDirty);
       unsub5 = store.sub(originalQueueAtom, markDirty);
       unsub6 = store.sub(playbackSourceAtom, markDirty);
+      unsubCursor = store.sub(mixedPlaylistAtom, markDirty);
       unsub7 = store.sub(contextSourceAtom, markDirty);
     };
 
@@ -836,6 +855,7 @@ export function AppInitializer() {
       unsub5?.();
       unsub6?.();
       unsub7?.();
+      unsubCursor?.();
       if (backendTimer) clearTimeout(backendTimer);
       // Flush pending save on unmount
       if (latestJson) {
@@ -959,6 +979,7 @@ export function AppInitializer() {
           ...arr.slice(i + 1),
         ];
         const mq = store.get(manualQueueAtom);
+        const qBeforeAdvance = store.get(queueAtom);
         const mi = mq.findIndex((t) => qidOf(t) === qid);
         if (mi >= 0) {
           // Manual-queue removal — like playNext's manual drain, do NOT touch originalQueueAtom.
@@ -990,6 +1011,18 @@ export function AppInitializer() {
 
         if (pending && pending.trackId === trackId) {
           advanceToTrack(pending.track, pending.streamInfo);
+        } else if (trackId < 0) {
+          const track = [...mq, ...qBeforeAdvance].find(
+            (t) => t.id === trackId,
+          );
+          if (track) advanceToTrack(track, { url: "", codec: "MP3" });
+          else
+            void listLocalTracks()
+              .then((tracks) => {
+                const local = tracks.find((t) => t.id === trackId);
+                if (local) advanceToTrack(local, { url: "", codec: "MP3" });
+              })
+              .catch(console.warn);
         } else {
           // Rare: stash missing/mismatched but audio IS already playing trackId (audio reality
           // wins). Use the PURE get_stream_info — NOT set_next_track (which would re-arm the
@@ -1247,11 +1280,14 @@ export function AppInitializer() {
           title: getTrackDisplayTitle(track),
           artist: getTrackArtistDiscordDisplay(track),
           album: track.album?.title || "",
-          artUrl: getTidalImageUrl(track.album?.cover, 320),
+          artUrl:
+            track.itemType === "local"
+              ? ""
+              : getTidalImageUrl(track.album?.cover, 320),
           durationSecs: track.duration,
           // tidal:// so xesam:url matches advertised SupportedUriSchemes.
           // Share URL stays Discord-only via the separate quality_text path.
-          url: `tidal://track/${track.id}`,
+          url: track.itemType === "local" ? "" : `tidal://track/${track.id}`,
           qualityText: formatStreamQuality(streamInfo),
           albumArtist: albumArtistName || null,
           trackNumber: track.trackNumber ?? null,
@@ -1397,7 +1433,7 @@ export function AppInitializer() {
     },
     likeToggle: () => {
       const track = store.get(currentTrackAtom);
-      if (!track) return;
+      if (!track || track.itemType === "local") return;
       if (favoriteTrackIds.has(track.id)) {
         removeFavoriteTrack(track.id);
       } else {

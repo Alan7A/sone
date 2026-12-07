@@ -4,6 +4,7 @@ import TitleBar from "./components/TitleBar";
 import ResizeEdges from "./components/ResizeEdges";
 import Home from "./components/Home";
 import AlbumView from "./components/AlbumView";
+import LocalFiles from "./components/LocalFiles";
 import PlaylistView from "./components/PlaylistView";
 import FavoritesView from "./components/FavoritesView";
 import SearchView from "./components/SearchView";
@@ -130,6 +131,8 @@ function AppContent() {
             onBack={navigateHome}
           />
         );
+      case "localFiles":
+        return <LocalFiles />;
       case "playlist":
         return (
           <PlaylistView

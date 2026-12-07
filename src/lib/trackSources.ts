@@ -27,6 +27,9 @@ export interface PlayableSource {
   };
   /** Raw items already fetched, in server order. */
   loaded: Track[];
+  total?: number;
+  order?: string;
+  direction?: string;
   /** Omit for complete sources. */
   fetchPage?: TrackPager;
   /** Raw server offset to resume from. Defaults to loaded.length. */

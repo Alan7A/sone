@@ -4,6 +4,7 @@ export function getTidalImageUrl(
   size: number = 320,
 ): string {
   if (!coverUuid) return "";
+  if (coverUuid.startsWith("sone-cover:")) return coverUuid;
 
   // If it's already a full URL, return it as is (or resize if supported, but usually these are static)
   if (coverUuid.startsWith("http")) {
@@ -123,6 +124,8 @@ export interface Track {
   itemType?: string;
   /** Video thumbnail UUID (videos carry `imageId` instead of `album.cover`). */
   imageId?: string;
+  /** Playlist position retained for restoring the order of a shuffled, paged queue. */
+  _playlistOrder?: number;
   _qid?: string;
 }
 
@@ -233,6 +236,7 @@ type ViewTarget =
         isUserPlaylist?: boolean;
       };
     }
+  | { type: "localFiles" }
   | { type: "favorites" }
   | { type: "search"; query: string; tab?: SearchTab }
   | {
@@ -680,6 +684,7 @@ export interface PlaybackSource {
 }
 
 export interface PlaybackSnapshot {
+  mixedPlaylist?: import("./lib/mixedPlaylist").MixedPlaylist | null;
   currentTrack: Track | null;
   queue: Track[];
   history: Track[];

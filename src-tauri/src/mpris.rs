@@ -7,7 +7,7 @@ use tokio::time::MissedTickBehavior;
 
 pub enum MprisCommand {
     SetMetadata {
-        track_id: u64,
+        track_id: i64,
         title: String,
         artist: String,
         album: String,
@@ -244,8 +244,11 @@ impl MprisHandle {
                             user_rating,
                         } => {
                             let mut metadata = Metadata::new();
-                            let track_path =
-                                format!("/org/mpris/MediaPlayer2/Track/{}", track_id);
+                            let track_path = if track_id < 0 {
+                                format!("/org/mpris/MediaPlayer2/Track/local_{}", track_id.unsigned_abs())
+                            } else {
+                                format!("/org/mpris/MediaPlayer2/Track/{track_id}")
+                            };
                             if let Ok(tid) = TrackId::try_from(track_path.as_str()) {
                                 metadata.set_trackid(Some(tid));
                             }

@@ -50,7 +50,7 @@ pub struct VolumePayload {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoveFromQueuePayload {
-    pub track_id: u64,
+    pub track_id: i64,
 }
 
 #[derive(Serialize, Clone)]

@@ -818,6 +818,7 @@ export async function fetchMediaTracks(item: MediaItemType): Promise<Track[]> {
 // ==================== Track metadata ====================
 
 export async function getTrackLyrics(trackId: number): Promise<Lyrics> {
+  if (trackId < 0) return { isRightToLeft: false };
   return cached(
     `lyrics:${trackId}`,
     ["lyrics"],
@@ -834,6 +835,7 @@ export async function getTrackLyrics(trackId: number): Promise<Lyrics> {
 }
 
 export async function getTrackCredits(trackId: number): Promise<Credit[]> {
+  if (trackId < 0) return [];
   return cached(
     `credits:${trackId}`,
     ["credits"],
@@ -1178,7 +1180,10 @@ export async function updateProfileMeta(
   await invoke("update_profile_meta", { artistId, name, handle, dryRun });
 }
 
-export async function updateProfileBio(bioId: string, text: string): Promise<void> {
+export async function updateProfileBio(
+  bioId: string,
+  text: string,
+): Promise<void> {
   await invoke("update_profile_bio", { bioId, text });
 }
 

@@ -585,6 +585,14 @@ const TvMenuHost = forwardRef<
           },
         },
       ];
+      if (track.itemType === "local") {
+        return {
+          title: track.title,
+          subtitle: getTrackArtistDisplay(track),
+          image: getTidalImageUrl(track.album?.cover),
+          items: [...items, ...extra],
+        };
+      }
       if (isVideo) {
         items.push({
           label: liked ? "Remove from collection" : "Add to collection",

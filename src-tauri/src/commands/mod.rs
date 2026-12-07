@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod feed;
 pub mod library;
+pub mod local_music;
 pub mod mcp;
 pub mod metadata;
 pub mod overlay;

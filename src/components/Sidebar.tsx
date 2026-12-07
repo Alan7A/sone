@@ -73,6 +73,7 @@ export default function Sidebar() {
     navigateToArtist,
     navigateToMix,
     navigateToFavorites,
+    navigateToLocalFiles,
     navigateHome,
     navigateToExplore,
     navigateToFeed,
@@ -556,6 +557,14 @@ export default function Sidebar() {
           </div>
         )}
 
+        <button
+          onClick={navigateToLocalFiles}
+          title="Local files"
+          className={`mx-2 mb-1 flex items-center gap-3 rounded-md px-3 py-2 text-sm text-th-text-secondary hover:bg-th-surface-hover ${isCollapsed ? "justify-center" : ""} ${currentView.type === "localFiles" ? "bg-th-hl-med" : ""}`}
+        >
+          <FolderOpen size={18} />
+          {!isCollapsed && "Local files"}
+        </button>
         {/* Library List */}
         <div className="flex-1 overflow-y-auto px-1.5 pb-2 custom-scrollbar">
           {activeFilter === "playlists" ? (

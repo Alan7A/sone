@@ -74,7 +74,10 @@ export function useOverlayBridge() {
           title: track.title ?? "",
           artist: getTrackArtistDisplay(track),
           album: track.album?.title ?? null,
-          coverUrl: getTidalImageUrl(trackCoverId(track), 640),
+          coverUrl:
+            track.itemType === "local"
+              ? null
+              : getTidalImageUrl(trackCoverId(track), 640),
           isPlaying: playing,
           positionSeconds,
           durationSeconds: track.duration ?? 0,

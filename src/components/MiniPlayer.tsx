@@ -789,13 +789,15 @@ function NarrowTier({
         </span>
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">
-        <FavoriteButton
-          isFavorite={isFavorite}
-          onClick={() => sendCommand("toggle-favorite")}
-          colors={colors}
-          accentColor={accentColor}
-          size={18}
-        />
+        {track && track.id > 0 && (
+          <FavoriteButton
+            isFavorite={isFavorite}
+            onClick={() => sendCommand("toggle-favorite")}
+            colors={colors}
+            accentColor={accentColor}
+            size={18}
+          />
+        )}
         {showVolume && (
           <div className="relative flex-shrink-0">
             <button
@@ -979,13 +981,15 @@ function CompactTier({
               </span>
             ))}
         </div>
-        <FavoriteButton
-          isFavorite={isFavorite}
-          onClick={() => sendCommand("toggle-favorite")}
-          colors={colors}
-          accentColor={accentColor}
-          size={18}
-        />
+        {track && track.id > 0 && (
+          <FavoriteButton
+            isFavorite={isFavorite}
+            onClick={() => sendCommand("toggle-favorite")}
+            colors={colors}
+            accentColor={accentColor}
+            size={18}
+          />
+        )}
       </div>
 
       {/* Row 2: Controls */}
@@ -1202,13 +1206,15 @@ function FullTier({
               </span>
             ))}
         </div>
-        <FavoriteButton
-          isFavorite={isFavorite}
-          onClick={() => sendCommand("toggle-favorite")}
-          colors={colors}
-          accentColor={accentColor}
-          size={20}
-        />
+        {track && track.id > 0 && (
+          <FavoriteButton
+            isFavorite={isFavorite}
+            onClick={() => sendCommand("toggle-favorite")}
+            colors={colors}
+            accentColor={accentColor}
+            size={20}
+          />
+        )}
       </div>
     </div>
   );

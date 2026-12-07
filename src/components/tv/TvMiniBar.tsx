@@ -15,6 +15,7 @@ const icon = "w-[1.1rem] h-[1.1rem]";
 
 function MiniLike({ track }: { track: Track }) {
   const { liked, label, toggle } = useTvLike(track);
+  if (track.itemType === "local") return null;
   return (
     <button
       data-tv-focusable
